@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>BAI Tower Map Widget</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: #e8eaf0;
+  }
+
+  /* ── Outer wrapper: stacks title / map / description vertically ── */
+  .bai-window {
+    width: 100%; height: 100%;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    border-radius: 0; box-shadow: none; border: none;
+    background: #fff;
+  }
+
+  /* ================================================================
+     TEXT FRAME — title bar (top) and description bar (bottom)
+     ── TO EDIT: change the text content in the HTML below,
+        inside .bai-titlebar and .bai-descbar.
+     ── TO HIDE either bar: add  display:none  to the element.
+     ── TO CHANGE colours: edit background / color below.
+     ================================================================ */
+
+  /* Title bar — sits above the map */
+  .bai-titlebar {
+    flex-shrink: 0;
+    background: linear-gradient(135deg, #42a447 0%, #2d8a32 100%);
+    color: #fff;
+    padding: 10px 16px;
+    display: flex; align-items: baseline; gap: 12px;
+    flex-wrap: wrap;
+  }
+  .bai-titlebar-main {
+    font-size: 15px; font-weight: 700; letter-spacing: .2px;
+    white-space: nowrap;
+  }
+  .bai-titlebar-sub {
+    font-size: 11.5px; opacity: .85; font-weight: 400;
+    line-height: 1.4;
+  }
+
+  /* Description bar — sits below the map, above the coordinate status bar */
+  .bai-descbar {
+    flex-shrink: 0;
+    background: #f0f4f0;
+    border-top: 1px solid #c8ddc8;
+    border-bottom: 1px solid #c8ddc8;
+    padding: 7px 16px;
+    font-size: 11.5px; color: #444; line-height: 1.55;
+  }
+  .bai-descbar strong { color: #2d8a32; }
+
+  /* ── Map + legend row ── */
+  .bai-map-body {
+    display: flex; flex: 1 1 0;
+    overflow: hidden; position: relative;
+    min-height: 0;
+  }
+
+  #bai-map {
+    flex: 1 1 0;
+    min-width: 0; min-height: 0;
+    display: block;
+    background: #ddd;
+    position: relative;
+  }
+
+  /* ── Legend panel ── */
+  .bai-legend-panel {
+    width: 200px; flex-shrink: 0;
+    background: #fff; border-left: 1px solid #dde0e7;
+    overflow-y: auto; padding: 10px 0;
+    transition: width .25s ease, opacity .25s ease;
+  }
+  @media (max-width: 600px) {
+    .bai-legend-panel { width: 0; opacity: 0; pointer-events: none; overflow: hidden; }
+  }
+
+  /* ── Status / coordinate bar ── */
+  .bai-statusbar {
+    background: #f5f6f8;
+    border-top: 1px solid #dde0e7;
+    padding: 5px 12px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: #666;
+    flex-shrink: 0;
+    white-space: nowrap; overflow: hidden;
+  }
+  .bai-statusbar-coords { font-family: 'Courier New', monospace; }
+  @media (max-width: 480px) { .bai-statusbar-coords { display: none; } }
+
+  .leaflet-control-zoom { display: none !important; }
+
+  /* ── Layer switcher ── */
+  .bai-layer-switcher { position: absolute; top: 10px; right: 10px; z-index: 1000; }
+  .bai-layer-icon-btn {
+    width: 36px; height: 36px; background: #fff;
+    border: 2px solid rgba(0,0,0,.2); border-radius: 4px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 1px 5px rgba(0,0,0,.2); transition: background .15s;
+  }
+  .bai-layer-icon-btn:hover { background: #f0f0f0; }
+  .bai-diamond {
+    width: 18px; height: 18px;
+    background: linear-gradient(135deg, #4ecdc4, #2bb5ab);
+    transform: rotate(45deg); border-radius: 2px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.3);
+  }
+  .bai-layer-panel {
+    position: absolute; top: 42px; right: 0; background: #fff;
+    border: 1px solid rgba(0,0,0,.18); border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.18); min-width: 160px;
+    display: none; overflow: hidden;
+  }
+  .bai-layer-panel.open { display: block; }
+  .bai-layer-panel-title {
+    font-size: 10px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .6px; color: #888; padding: 8px 12px 4px; border-bottom: 1px solid #eee;
+  }
+  .bai-layer-option {
+    display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer;
+    font-size: 12.5px; font-weight: 600; color: #333;
+    transition: background .12s; border-bottom: 1px solid #f5f5f5;
+  }
+  .bai-layer-option:last-child { border-bottom: none; }
+  .bai-layer-option:hover { background: #f5f5f5; }
+  .bai-layer-option.active { color: #42a447; background: #fdf0f5; }
+  .bai-layer-option-thumb {
+    width: 32px; height: 22px; border-radius: 3px; border: 1px solid #ddd;
+    flex-shrink: 0; overflow: hidden; display: flex; align-items: center;
+    justify-content: center; font-size: 16px;
+  }
+  .bai-layer-option-thumb.street    { background: #e8f4e8; }
+  .bai-layer-option-thumb.satellite { background: #1a2a3a; color: #7ab; font-size: 14px; }
+  .bai-layer-option-thumb.topo      { background: #f5e8d0; }
+  .bai-layer-radio {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid #ccc; margin-left: auto; flex-shrink: 0;
+    transition: border-color .15s, background .15s;
+  }
+  .bai-layer-option.active .bai-layer-radio { border-color: #42a447; background: #42a447; }
+
+  /* ── Zoom bar ── */
+  .bai-zoom-bar {
+    position: absolute; top: 10px; left: 10px; z-index: 1000;
+    display: flex; flex-direction: column; align-items: center;
+    background: #fff; border: 2px solid rgba(0,0,0,.2); border-radius: 4px;
+    box-shadow: 0 1px 5px rgba(0,0,0,.2); overflow: hidden; width: 36px;
+  }
+  .bai-zoom-btn {
+    width: 36px; height: 34px; background: #fff; border: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 700; color: #333; cursor: pointer; line-height: 1;
+    transition: background .15s, color .15s; flex-shrink: 0;
+  }
+  .bai-zoom-btn:hover { background: #f4f4f4; }
+  .bai-zoom-btn.bai-extent-btn {
+    font-size: 13px; font-weight: 800; color: #fff;
+    background: #42a447; letter-spacing: .5px; border-bottom: 2px solid rgba(0,0,0,.15);
+  }
+  .bai-zoom-btn.bai-extent-btn:hover { background: #7a1039; }
+  .bai-zoom-track {
+    width: 6px; height: 80px; background: #e0e0e0; border-radius: 3px;
+    margin: 6px 0; position: relative; flex-shrink: 0; cursor: pointer;
+  }
+  .bai-zoom-thumb {
+    position: absolute; left: -3px; width: 12px; height: 12px;
+    background: #42a447; border: 2px solid #fff; border-radius: 50%;
+    box-shadow: 0 1px 4px rgba(0,0,0,.3); cursor: grab; transition: top .1s;
+  }
+  .bai-default-btn {
+    font-size: 11px; font-weight: 700; color: #555; height: 28px;
+    border-top: 1px solid rgba(0,0,0,.1); width: 100%; background: #f9f9f9;
+  }
+  .bai-default-btn:hover { background: #f0f0f0; color: #42a447; }
+
+  /* ── Export ── */
+  .bai-export-wrap { position: absolute; bottom: 28px; right: 10px; z-index: 1000; }
+  .bai-export-btn {
+    display: flex; align-items: center; gap: 6px;
+    background: #fff; border: 2px solid rgba(0,0,0,.2); border-radius: 4px;
+    padding: 6px 11px; font-size: 12px; font-weight: 700; color: #333;
+    cursor: pointer; white-space: nowrap;
+    box-shadow: 0 1px 5px rgba(0,0,0,.15); transition: background .15s;
+  }
+  .bai-export-btn:hover { background: #f4f4f4; }
+  .bai-export-dropdown {
+    position: absolute; bottom: calc(100% + 4px); right: 0;
+    background: #fff; border: 1px solid #ccd0d9; border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.18); z-index: 9999; min-width: 230px;
+    display: none; overflow: hidden;
+  }
+  .bai-export-dropdown.open { display: block; }
+  .bai-export-item {
+    display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+    font-size: 12.5px; color: #333; cursor: pointer;
+    border-bottom: 1px solid #f0f0f0; transition: background .12s;
+  }
+  .bai-export-item:last-child { border-bottom: none; }
+  .bai-export-item:hover { background: #f9f0f4; color: #42a447; }
+  .bai-export-item svg { color: #42a447; flex-shrink: 0; }
+  .bai-export-item-label { font-weight: 600; }
+  .bai-export-item-desc  { font-size: 11px; color: #888; }
+
+  /* ── Popup ── */
+  .bai-popup .leaflet-popup-content-wrapper {
+    border-radius: 6px !important; padding: 0 !important; overflow: hidden;
+    min-width: 300px; box-shadow: 0 4px 20px rgba(0,0,0,.2) !important;
+  }
+  .bai-popup .leaflet-popup-content { margin: 0 !important; width: 320px !important; }
+  .bai-popup .leaflet-popup-tip-container { display: none; }
+  .bai-popup-header {
+    background: #42a447; color: #fff;
+    padding: 10px 14px; display: flex; align-items: center; gap: 8px;
+  }
+  .bai-popup-header-text { flex: 1; }
+  .bai-popup-header h3 { font-size: 15px; font-weight: 700; margin: 0; }
+  .bai-popup-header-label {
+    font-size: 10px; font-weight: 600; letter-spacing: .5px;
+    background: rgba(255,255,255,.22); border-radius: 3px;
+    padding: 1px 6px; display: inline-block; margin-top: 3px;
+  }
+  .bai-popup-body { padding: 12px 14px; }
+  .bai-popup-body p { font-size: 12.5px; color: #444; line-height: 1.55; margin: 0 0 5px; }
+  .bai-popup-body p:last-child { margin-bottom: 0; }
+  .bai-popup-label { font-weight: 700; color: #222; }
+  .bai-popup-divider { border: none; border-top: 1px solid #eee; margin: 8px 0; }
+  .bai-popup-notes { font-size: 12px; color: #666; font-style: italic; line-height: 1.5; }
+  .bai-popup-footer {
+    border-top: 1px solid #eee; padding: 8px 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; flex-wrap: wrap;
+  }
+  .bai-popup-tag {
+    font-size: 10.5px; font-weight: 600;
+    background: #eaf6ea; color: #42a447;
+    border: 1px solid #c3e6c4; border-radius: 3px; padding: 2px 7px;
+  }
+  .bai-popup-link {
+    font-size: 11px; font-weight: 600; color: #42a447;
+    text-decoration: none; display: flex; align-items: center; gap: 4px;
+  }
+  .bai-popup-link:hover { color: #7a1039; }
+  .bai-popup-na { font-size: 11px; color: #bbb; font-style: italic; }
+
+  /* ================================================================
+     STATION MARKER (pin)
+     ── TO RESIZE: change width/height on .bai-pin and adjust
+        iconSize / iconAnchor / popupAnchor in makeIcon() to match.
+        Current size: 48 × 48 px  (up from original 32 × 32).
+     ── TO RECOLOUR: change background on .bai-pin.
+     ── TO SWAP ICON: change the emoji inside .bai-pin-icon.
+     ================================================================ */
+  .bai-pin {
+    width: 48px; height: 48px;
+    border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+    background: #42a447; border: 3px solid #fff;
+    box-shadow: 0 3px 12px rgba(0,0,0,.4);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .bai-pin-icon { transform: rotate(45deg); font-size: 20px; line-height: 1; }
+
+  /* ── Hover photo tooltip ── */
+  #bai-hover-img {
+    position: fixed; z-index: 99999; pointer-events: none;
+    display: none; border-radius: 6px; overflow: hidden;
+    box-shadow: 0 6px 24px rgba(0,0,0,.3); border: 2px solid #fff; width: 220px;
+  }
+  #bai-hover-img img { width: 100%; height: 200px; object-fit: cover; display: block; }
+  #bai-hover-img .bai-hover-caption {
+    background: rgba(0,0,0,.72); color: #fff;
+    font-size: 11px; padding: 5px 8px; text-align: center;
+  }
+
+  /* ── Legend ── */
+  .bai-legend-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .6px; color: #42a447;
+    padding: 4px 12px 8px; border-bottom: 1px solid #eee; margin-bottom: 4px;
+  }
+  .bai-legend-card {
+    padding: 8px 12px; cursor: pointer;
+    border-left: 3px solid transparent;
+    transition: background .15s, border-color .15s;
+  }
+  .bai-legend-card:hover { background: #fdf0f5; border-left-color: #42a447; }
+  .bai-legend-card-name { font-size: 12.5px; font-weight: 700; color: #42a447; }
+  .bai-legend-card-desc { font-size: 11px; color: #666; margin-top: 2px; line-height: 1.4; }
+
+  /* ── Toast ── */
+  .bai-toast {
+    position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(80px);
+    background: #222; color: #fff; border-radius: 6px;
+    padding: 10px 20px; font-size: 13px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.3);
+    z-index: 99999; transition: transform .3s ease, opacity .3s ease; opacity: 0;
+  }
+  .bai-toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+</style>
+</head>
+<body>
+
+<div class="bai-window" id="bai-window">
+
+  <!-- ================================================================
+       TITLE BAR
+       ── TO EDIT: change the text in .bai-titlebar-main (title)
+          and .bai-titlebar-sub (subtitle / tagline).
+       ── TO HIDE: add  style="display:none"  to the div below.
+       ================================================================ -->
+  <div class="bai-titlebar">
+    <span class="bai-titlebar-main">Biosphere-Atmosphere Interractions Group's Measurement Station Network</span>
+    <span class="bai-titlebar-sub">Eddy covariance &amp; Meteo Stations · University of Münster</span>
+  </div>
+
+  <!-- Map + Legend -->
+  <div class="bai-map-body" id="bai-map-body">
+    <div id="bai-map">
+
+      <div class="bai-zoom-bar">
+        <button class="bai-zoom-btn bai-extent-btn" onclick="baiMap.zoomToExtent()" title="Zoom to full extent">E</button>
+        <button class="bai-zoom-btn" onclick="baiMap.zoomIn()" title="Zoom in" style="border-bottom:1px solid rgba(0,0,0,.1)">+</button>
+        <div class="bai-zoom-track" id="bai-zoom-track" onclick="baiMap.trackClick(event)">
+          <div class="bai-zoom-thumb" id="bai-zoom-thumb"></div>
+        </div>
+        <button class="bai-zoom-btn" onclick="baiMap.zoomOut()" title="Zoom out" style="border-top:1px solid rgba(0,0,0,.1)">−</button>
+        <button class="bai-zoom-btn bai-default-btn" onclick="baiMap.zoomToDefault()" title="Default view" style="font-size:9px;letter-spacing:.3px">DEF</button>
+      </div>
+
+      <div class="bai-layer-switcher" id="bai-layer-switcher">
+        <button class="bai-layer-icon-btn" onclick="baiMap.toggleLayers()" title="Switch base layer">
+          <div class="bai-diamond"></div>
+        </button>
+        <div class="bai-layer-panel" id="bai-layer-panel">
+          <div class="bai-layer-panel-title">Base Layers</div>
+          <div class="bai-layer-option active" id="lopt-street" onclick="baiMap.setLayer('street')">
+            <div class="bai-layer-option-thumb street">🗺</div><span>Street</span>
+            <div class="bai-layer-radio"></div>
+          </div>
+          <div class="bai-layer-option" id="lopt-topo" onclick="baiMap.setLayer('topo')">
+            <div class="bai-layer-option-thumb topo">🏔</div><span>Topographic</span>
+            <div class="bai-layer-radio"></div>
+          </div>
+          <div class="bai-layer-option" id="lopt-satellite" onclick="baiMap.setLayer('satellite')">
+            <div class="bai-layer-option-thumb satellite">🛰</div><span>Satellite</span>
+            <div class="bai-layer-radio"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bai-export-wrap" id="export-wrap">
+        <div class="bai-export-dropdown" id="export-dropdown">
+          <div class="bai-export-item" onclick="baiMap.exportMap(true)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            <div><div class="bai-export-item-label">Export with Legend</div><div class="bai-export-item-desc">Map + sidebar as PNG</div></div>
+          </div>
+          <div class="bai-export-item" onclick="baiMap.exportMap(false)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            <div><div class="bai-export-item-label">Export without Legend</div><div class="bai-export-item-desc">Map only as PNG</div></div>
+          </div>
+        </div>
+        <button class="bai-export-btn" onclick="baiMap.toggleExport()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Export ▾
+        </button>
+      </div>
+
+    </div>
+
+    <!-- ================================================================
+         LEGEND SIDEBAR
+         ── The list is built automatically from the TOWERS array in JS.
+         ── TO CHANGE the sidebar width: edit  width: 200px  in CSS above.
+         ── TO HIDE the sidebar: add  style="display:none"  below.
+         ================================================================ -->
+    <div class="bai-legend-panel" id="bai-legend-panel">
+      <div class="bai-legend-title">📡 Towers</div>
+      <div id="bai-tower-legend"></div>
+    </div>
+  </div>
+
+  <!-- ================================================================
+       DESCRIPTION BAR
+       ── TO EDIT: change the text below inside .bai-descbar.
+       ── TO HIDE: add  style="display:none"  to the div below.
+       ── Supports basic HTML: <strong>, <a>, <em> etc.
+       ================================================================ -->
+  <div class="bai-descbar">
+    <strong>About this map:</strong> This map shows the locations of active BAI measurement stations
+    in the Münster region. Each station continuously records atmospheric and ecosystem parameters.
+    Click a marker or a legend entry to view station details. Hover over a marker to preview a site photo.
+  </div>
+
+  <!-- Coordinate status bar -->
+  <div class="bai-statusbar">
+    <!-- ── TO CHANGE tower count: edit the number in the text below ── -->
+    <span id="bai-status-left">7 measurement towers · Münster region</span>
+    <span class="bai-statusbar-coords" id="bai-coords">Lat: — &nbsp; Lng: —</span>
+  </div>
+
+</div>
+
+<div id="bai-hover-img">
+  <img id="bai-hover-img-src" src="" alt="Tower site photo"/>
+  <div class="bai-hover-caption" id="bai-hover-caption"></div>
+</div>
+<div class="bai-toast" id="bai-toast"></div>
+
+<script>
+window.baiMap = (function () {
+
+  /* ================================================================
+     TOWERS DATA ARRAY
+     ── TO ADD a new tower: copy one object block, paste it at the end
+        of the array (before the closing ']'), and fill in the fields.
+     ── TO REMOVE a tower: delete its entire { … } block.
+     ── TO EDIT a tower: find it by 'id' or 'name' and change the value.
+
+     Field reference:
+       id              – unique key, no spaces (used internally)
+       name            – display name shown in popup header and legend
+       lat / lng       – decimal coordinates (WGS84)
+       label           – short station code shown as badge (null = hidden)
+       location        – plain-text location description
+       ecosystem       – ecosystem type
+       datalink        – full https:// URL, or null if not available
+       relatedProjects – comma-separated project names, or null
+       installed       – date/year string
+       notes           – one-sentence description, or null
+       photo           – full https:// image URL, or null
+       photoCredit     – caption shown under hover photo
+     ================================================================ */
+  var TOWERS = [
+    {
+      id: 'amtsvenn', name: 'Amtsvenn',
+      lat: 52.17, lng: 6.95,
+      label: 'DE-Amv',
+      location: 'Südwestlich von Gronau auf der Niederländischen Grenze',
+      ecosystem: 'Peatland',
+      datalink: 'https://meta.icos-cp.eu/resources/stations/ES_DE-Amv',
+      relatedProjects: 'PEAT, ICOS',
+      installed: 'September 2022',
+      notes: 'Long-term monitoring of carbon and water exchange in a managed peatland.',
+      photo: 'https://res.cloudinary.com/dzrcs2t0b/image/upload/v1775827234/DE-Amv1_ktvgsm.jpg',
+      photoCredit: '© Nora – BAI'
+    },
+    {
+      id: 'luentener', name: 'Luentener Forest',
+      lat: 52.11, lng: 6.81,
+      label: 'DE-Lue',
+      location: 'Kreis Vreden',
+      ecosystem: 'Peatland Forest',
+      datalink: null,
+      relatedProjects: null,
+      installed: '2025',
+      notes: 'Monitoring net ecosystem production and phenology dynamics of a peatland forest.',
+      photo: 'https://res.cloudinary.com/dzrcs2t0b/image/upload/v1775827230/DE-Lun1_ug39ah.jpg',
+      photoCredit: '© Nora – BAI'
+    },
+    {
+      id: 'geo1-meteo', name: 'GEO-1 (Meteo)',
+      lat: 51.969289, lng: 7.595868,
+      label: 'GEO-1',
+      location: 'Heisenbergstr. 2, Münster',
+      ecosystem: 'Urban',
+      datalink: null,
+      relatedProjects: 'MUSE',
+      installed: 'May 2025',
+      notes: null,
+      photo: 'https://res.cloudinary.com/dzrcs2t0b/image/upload/v1775827229/DE-Mun2_uhpdhf.jpg',
+      photoCredit: '© Nora – BAI'
+    },
+    {
+      id: 'geo1-eddy', name: 'GEO-1 (Eddy Covariance)',
+      lat: 51.969295, lng: 7.595870,
+      label: 'DE-Hsb',
+      location: 'Heisenbergstr. 2, Münster',
+      ecosystem: 'Urban',
+      datalink: null,
+      relatedProjects: 'MUSE',
+      installed: 'July 2025',
+      notes: null,
+      photo: null,
+      photoCredit: null
+    },
+    {
+      id: 'steinfurt-meteo', name: 'Steinfurther Str. (Meteo)',
+      lat: 51.98, lng: 7.59,
+      label: null,
+      location: 'Münster',
+      ecosystem: 'Urban grassland',
+      datalink: null,
+      relatedProjects: 'MUSE',
+      installed: '2017',
+      notes: null,
+      photo: 'https://res.cloudinary.com/dzrcs2t0b/image/upload/v1775827229/DE-Str1_bjykcv.jpg',
+      photoCredit: '© Nora – BAI'
+    },
+    {
+      id: 'steinfurt-eddy', name: 'Steinfurther Str. (Eddy Covariance)',
+      lat: 51.98004, lng: 7.59004,
+      label: 'DE-Str',
+      location: 'Münster',
+      ecosystem: 'Urban grassland',
+      datalink: null,
+      relatedProjects: 'MUSE',
+      installed: 'May 2025',
+      notes: null,
+      photo: null,
+      photoCredit: null
+    },
+    {
+      id: 'harbour', name: 'Harbour / Hafen',
+      lat: 51.95, lng: 7.63,
+      label: null,
+      location: 'Münster',
+      ecosystem: 'Urban',
+      datalink: null,
+      relatedProjects: 'MUSE',
+      installed: 'September 2023',
+      notes: null,
+      photo: 'https://res.cloudinary.com/dzrcs2t0b/image/upload/v1775827228/HabourStation_heqexd.png',
+      photoCredit: '© Nora – BAI'
+    }
+    /* ── ADD NEW TOWER HERE – paste a new { … } block above this line ── */
+  ];
+
+  var FIT_PADDING = [44, 44];
+  var map, streetLayer, satelliteLayer, topoLayer, activeLayer = 'street', markers = {};
+  var MIN_ZOOM = 8, MAX_ZOOM = 18;
+
+  /* Returns true only if val is a real https:// URL */
+  function isRealLink(val) {
+    return !!(val && /^https?:\/\//i.test(val));
+  }
+
+  /* Bounding box that contains all tower positions */
+  function allBounds() {
+    return L.latLngBounds(TOWERS.map(function(t){ return [t.lat, t.lng]; }));
+  }
+
+  function boot() {
+    if (typeof L === 'undefined' || !document.getElementById('bai-map')) {
+      setTimeout(boot, 80); return;
+    }
+    initMap(); addMarkers(); buildLegend(); bindHover(); bindCoords(); updateZoomThumb();
+    map.on('zoomend', updateZoomThumb);
+    setTimeout(function () { map.invalidateSize(); }, 150);
+    setTimeout(function () { map.invalidateSize(); }, 600);
+  }
+
+  function initMap() {
+    map = L.map('bai-map', { center: [52.05, 7.25], zoom: 9, zoomControl: false });
+
+    /* ── TO ADD / SWAP a base map tile provider: replace the URL template
+       and attribution string below for the relevant layer. ── */
+    streetLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      { attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/">CARTO</a>', subdomains: 'abcd', maxZoom: 19 });
+    topoLayer = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+      { attribution: '© <a href="https://opentopomap.org">OpenTopoMap</a>', maxZoom: 17 });
+    satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { attribution: 'Tiles © Esri — Source: Esri, Maxar, GeoEye, Earthstar Geographics', maxZoom: 19 });
+    streetLayer.addTo(map);
+
+    /* Fit the view so all towers are visible on first load */
+    map.fitBounds(allBounds(), { padding: FIT_PADDING, animate: false });
+  }
+
+  function setLayer(which) {
+    if (which === activeLayer) return;
+    [streetLayer, topoLayer, satelliteLayer].forEach(function(l){ if (map.hasLayer(l)) map.removeLayer(l); });
+    if (which === 'satellite') satelliteLayer.addTo(map);
+    else if (which === 'topo') topoLayer.addTo(map);
+    else streetLayer.addTo(map);
+    activeLayer = which;
+    ['street','topo','satellite'].forEach(function(id) {
+      var el = document.getElementById('lopt-' + id);
+      if (el) el.classList.toggle('active', id === which);
+    });
+    document.getElementById('bai-layer-panel').classList.remove('open');
+  }
+
+  function toggleLayers() {
+    var panel = document.getElementById('bai-layer-panel');
+    panel.classList.toggle('open');
+    if (panel.classList.contains('open')) {
+      setTimeout(function() { document.addEventListener('click', closeLayers, { once: true }); }, 10);
+    }
+  }
+  function closeLayers(e) {
+    if (!document.getElementById('bai-layer-switcher').contains(e.target))
+      document.getElementById('bai-layer-panel').classList.remove('open');
+  }
+
+  function zoomIn()  { map.setZoom(map.getZoom() + 1); }
+  function zoomOut() { map.setZoom(map.getZoom() - 1); }
+
+  function updateZoomThumb() {
+    var z = map.getZoom();
+    var minZ = map.getMinZoom() || MIN_ZOOM, maxZ = map.getMaxZoom() || MAX_ZOOM;
+    var track = document.getElementById('bai-zoom-track');
+    var thumb = document.getElementById('bai-zoom-thumb');
+    if (!track || !thumb) return;
+    var trackH = track.offsetHeight - 12;
+    var pct = 1 - (z - minZ) / (maxZ - minZ);
+    thumb.style.top = Math.max(0, Math.min(trackH, Math.round(pct * trackH))) + 'px';
+  }
+
+  function trackClick(e) {
+    var track = document.getElementById('bai-zoom-track');
+    var rect = track.getBoundingClientRect();
+    var pct = (e.clientY - rect.top) / rect.height;
+    var minZ = map.getMinZoom() || MIN_ZOOM, maxZ = map.getMaxZoom() || MAX_ZOOM;
+    map.setZoom(Math.max(minZ, Math.min(maxZ, Math.round((1 - pct) * (maxZ - minZ) + minZ))));
+  }
+
+  function zoomToExtent() {
+    map.fitBounds(allBounds(), { padding: FIT_PADDING, animate: true });
+    showToast('Zoomed to full tower extent');
+  }
+
+  function zoomToDefault() {
+    map.fitBounds(allBounds(), { padding: FIT_PADDING, animate: true });
+    showToast('Returned to default view');
+  }
+
+  /* ================================================================
+     MARKER ICON
+     ── TO RESIZE: change iconSize (pin bounding box), iconAnchor
+        (tip of the pin = half-width, full-height), and popupAnchor
+        (popup opens above the tip).
+        Current values match the 48×48 CSS pin size.
+     ── Keep iconSize[0] === .bai-pin CSS width
+        and iconSize[1] === .bai-pin CSS height.
+     ================================================================ */
+  function makeIcon() {
+    return L.divIcon({
+      className: '',
+      html: '<div class="bai-pin"><span class="bai-pin-icon">📡</span></div>',
+      iconSize:    [48, 60],   /* pin width × height (px) */
+      iconAnchor:  [24, 60],   /* anchor point = tip of the teardrop */
+      popupAnchor: [0,  -62]   /* popup appears just above the tip */
+    });
+  }
+
+  /* Renders one labelled row; skips empty / 'N/A' values */
+  function row(label, val) {
+    return (val && val !== 'N/A')
+      ? '<p><span class="bai-popup-label">' + label + ': </span>' + val + '</p>'
+      : '';
+  }
+
+  /* ================================================================
+     POPUP CONTENT
+     ── TO ADD a new field to every popup: add a  row('Label', t.field)
+        call inside the body string below, and add the matching field
+        to each tower object in the TOWERS array above.
+     ── TO REMOVE a field: delete the corresponding  row(…)  call.
+     ── TO CHANGE popup width: edit  width: 320px  in CSS above.
+     ================================================================ */
+  function makePopupHTML(t) {
+    /* Header: name + optional station-code badge */
+    var labelBadge = (t.label && t.label !== 'N/A')
+      ? '<span class="bai-popup-header-label">' + t.label + '</span>' : '';
+    var header = '<div class="bai-popup-header"><span>📡</span>' +
+      '<div class="bai-popup-header-text"><h3>' + t.name + '</h3>' + labelBadge + '</div></div>';
+
+    /* Body rows — add/remove row() calls here to show/hide fields */
+    var notesHTML = (t.notes && t.notes !== 'N/A')
+      ? '<hr class="bai-popup-divider"><p class="bai-popup-notes">' + t.notes + '</p>' : '';
+    var body = '<div class="bai-popup-body">' +
+      row('Ecosystem', t.ecosystem) +
+      row('Location',  t.location) +
+      row('Installed', t.installed) +
+      /* ── ADD MORE ROWS HERE e.g.:  row('PI', t.pi)  ── */
+      notesHTML + '</div>';
+
+    /* Footer: project tag chips + data link (or greyed N/A) */
+    var tags = '';
+    if (t.relatedProjects && t.relatedProjects !== 'N/A') {
+      t.relatedProjects.split(',').forEach(function(p) {
+        tags += '<span class="bai-popup-tag">' + p.trim() + '</span> ';
+      });
+    }
+    var linkHTML = isRealLink(t.datalink)
+      ? '<a class="bai-popup-link" href="' + t.datalink + '" target="_blank" rel="noopener">' +
+        '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">' +
+        '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>' +
+        '<polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>Data link</a>'
+      : '<span class="bai-popup-na">Data link: N/A</span>';
+    var footer = '<div class="bai-popup-footer">' + tags + linkHTML + '</div>';
+
+    return header + body + footer;
+  }
+
+  function addMarkers() {
+    var box = document.getElementById('bai-hover-img');
+    var img = document.getElementById('bai-hover-img-src');
+    var cap = document.getElementById('bai-hover-caption');
+    TOWERS.forEach(function (t) {
+      var m = L.marker([t.lat, t.lng], { icon: makeIcon() }).addTo(map);
+      m.bindPopup(makePopupHTML(t), { maxWidth: 340, className: 'bai-popup', closeButton: true });
+      /* Hover photo: only shows if a real image URL is provided */
+      var hasPhoto = !!(t.photo && t.photo !== 'N/A');
+      m.on('mouseover', function () {
+        if (!hasPhoto) return;
+        img.src = t.photo; cap.textContent = t.photoCredit || ''; box.style.display = 'block';
+      });
+      m.on('mouseout', function () { box.style.display = 'none'; });
+      markers[t.id] = m;
+    });
+  }
+
+  /* ================================================================
+     LEGEND SIDEBAR
+     ── The legend is built automatically from the TOWERS array.
+     ── TO CHANGE what text appears per card: edit the innerHTML
+        template inside this function.
+     ================================================================ */
+  function buildLegend() {
+    var el = document.getElementById('bai-tower-legend');
+    TOWERS.forEach(function (t) {
+      var c = document.createElement('div');
+      c.className = 'bai-legend-card';
+      c.innerHTML = '<div class="bai-legend-card-name">📡 ' + t.name + '</div>' +
+        '<div class="bai-legend-card-desc">' + (t.ecosystem || '') + '</div>';
+      c.addEventListener('click', function () {
+        map.setView([t.lat, t.lng], 15, { animate: true });
+        setTimeout(function () { markers[t.id].openPopup(); }, 420);
+      });
+      el.appendChild(c);
+    });
+  }
+
+  function bindCoords() {
+    map.on('mousemove', function(e) {
+      document.getElementById('bai-coords').innerHTML =
+        'Lat: ' + e.latlng.lat.toFixed(5) + ' &nbsp; Lng: ' + e.latlng.lng.toFixed(5);
+    });
+  }
+
+  function bindHover() {
+    var box = document.getElementById('bai-hover-img');
+    document.addEventListener('mousemove', function (e) {
+      if (box.style.display !== 'block') return;
+      var x = e.clientX + 22, y = e.clientY - 85;
+      if (x + 240 > window.innerWidth)  x = e.clientX - 242;
+      if (y < 8) y = e.clientY + 18;
+      box.style.left = x + 'px'; box.style.top = y + 'px';
+    });
+  }
+
+  function toggleExport() {
+    document.getElementById('export-dropdown').classList.toggle('open');
+    setTimeout(function() { document.addEventListener('click', closeExportOnce, { once: true }); }, 10);
+  }
+  function closeExportOnce(e) {
+    if (!document.getElementById('export-wrap').contains(e.target))
+      document.getElementById('export-dropdown').classList.remove('open');
+  }
+
+  function exportMap(withLegend) {
+    document.getElementById('export-dropdown').classList.remove('open');
+    showToast(withLegend ? 'Exporting map with legend…' : 'Exporting map only…');
+    var legendPanel = document.getElementById('bai-legend-panel');
+    var originalDisplay = legendPanel.style.display;
+    if (!withLegend) legendPanel.style.display = 'none';
+    var target = withLegend ? document.getElementById('bai-map-body') : document.getElementById('bai-map');
+    setTimeout(function() {
+      html2canvas(target, { useCORS: true, allowTaint: true, scale: 2, backgroundColor: '#fff', logging: false })
+        .then(function(canvas) {
+          if (!withLegend) legendPanel.style.display = originalDisplay;
+          var link = document.createElement('a');
+          link.download = withLegend ? 'bai_towers_with_legend.png' : 'bai_towers_map_only.png';
+          link.href = canvas.toDataURL('image/png');
+          link.click();
+          showToast('✓ Export saved as PNG');
+        }).catch(function() {
+          if (!withLegend) legendPanel.style.display = originalDisplay;
+          showToast('Export failed – check CORS settings');
+        });
+    }, 150);
+  }
+
+  var toastTimer;
+  function showToast(msg) {
+    var el = document.getElementById('bai-toast');
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function() { el.classList.remove('show'); }, 2800);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else { boot(); }
+
+  return { setLayer, toggleLayers, zoomIn, zoomOut, zoomToExtent, zoomToDefault, trackClick, toggleExport, exportMap };
+}());
+</script>
+</body>
+</html>
